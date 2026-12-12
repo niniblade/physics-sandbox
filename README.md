@@ -110,7 +110,7 @@ Nine headless CTest executables, a step-throughput benchmark, architecture/desig
 - `pkg-config` and, for the interactive app, a raylib development package. Without raylib, CMake still builds `physics_core`, the tests, and the benchmark.
 - A raylib-supported desktop display is needed only to run `sandbox`.
 
-Raylib 4.5–6.2 are supported: `MouseWorldRay()` in `app/main.cpp` selects `GetScreenToWorldRay()` on 6.x and `GetMouseRay()` on older releases. Debian provides `libraylib-dev`; Ubuntu does not publish it in apt, so build raylib from source (as CI does) and add its `lib/pkgconfig` directory to `PKG_CONFIG_PATH`.
+Raylib 4.5–6.2 are supported: `MouseWorldRay()` in `app/main.cpp` selects `GetScreenToWorldRay()` on 6.x and `GetMouseRay()` on older releases. Debian provides `libraylib-dev`; Ubuntu does not publish it in apt, so build raylib from source (as CI does) and add its `lib/pkgconfig` directory to `PKG_CONFIG_PATH`. Use `-DBUILD_SHARED_LIBS=ON` when building raylib from source: a static build does not list its X11/GL/ALSA dependencies in `raylib.pc`, so linking `sandbox` fails unless those libraries are supplied manually.
 
 Check detection with `pkg-config --modversion raylib`.
 

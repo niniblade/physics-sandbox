@@ -54,8 +54,11 @@ jobs:
       - name: Build and install raylib ${{ matrix.raylib }}
         run: |
           git clone --depth 1 --branch ${{ matrix.raylib }} https://github.com/raysan5/raylib.git "$RUNNER_TEMP/raylib"
+          # Shared raylib carries its own X11/GL/ALSA dependencies. A static
+          # build omits them from raylib.pc and fails to link on Ubuntu.
           cmake -S "$RUNNER_TEMP/raylib" -B "$RUNNER_TEMP/raylib-build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF \
+            -DBUILD_SHARED_LIBS=ON \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/raylib-install"
           cmake --build "$RUNNER_TEMP/raylib-build" --parallel
           cmake --install "$RUNNER_TEMP/raylib-build"
