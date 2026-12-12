@@ -138,16 +138,30 @@ public:
     }
 
     void integrate(float dt) {
-        // Linear damping
-        velocity *= linearDamping;
-        angularVelocity *= angularDamping;
+        // Damping constants are expressed per 1/60 s so behaviour is
+        // independent of the simulation step size.
+        constexpr float REFERENCE_DT = 1.0f / 60.0f;
+        velocity *= std::pow(linearDamping, dt / REFERENCE_DT);
+        angularVelocity *= std::pow(angularDamping, dt / REFERENCE_DT);
 
-        // Linear integration (semi-implicit)
+        // Linear integration (semi-implicit Euler)
         velocity += acceleration * dt;
         position += velocity * dt;
 
         // Angular integration
         angularVelocity += angularAcceleration * dt;
+
+        // Cap speeds so discrete collision detection cannot be defeated by
+        // a single pathological step. This reduces, but does not remove,
+        // tunnelling risk.
+        constexpr float MAX_LINEAR_SPEED = 40.0f;
+        constexpr float MAX_ANGULAR_SPEED = 30.0f;
+        const float speed = velocity.length();
+        if (speed > MAX_LINEAR_SPEED) velocity *= (MAX_LINEAR_SPEED / speed);
+        const float angularSpeed = angularVelocity.length();
+        if (angularSpeed > MAX_ANGULAR_SPEED)
+            angularVelocity *= (MAX_ANGULAR_SPEED / angularSpeed);
+
         // Update quaternion: q += 0.5 * dt * (0, omega) * q
         Quat omegaQuat(0, angularVelocity.x, angularVelocity.y, angularVelocity.z);
         Quat deltaQ = omegaQuat * orientation;

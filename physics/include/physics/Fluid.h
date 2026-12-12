@@ -4,6 +4,7 @@
 #include "../math/Vec3.h"
 #include "RigidBody.h"
 #include "Collision.h"   // reuses ComputeInverseEffectiveMass / WorldInverseInertiaTimes
+#include "SpatialHashGrid.h" // ComputeWorldAABB for rigid/fluid broadphase
 #include <vector>
 #include <unordered_map>
 #include <cstdint>
@@ -57,6 +58,25 @@ public:
         for (int x = cx - 1; x <= cx + 1; x++)
             for (int y = cy - 1; y <= cy + 1; y++)
                 for (int z = cz - 1; z <= cz + 1; z++) {
+                    auto it = cells.find(Key(x, y, z));
+                    if (it == cells.end()) continue;
+                    for (int idx : it->second) visit(idx);
+                }
+    }
+
+    // Visit every particle in the cells overlapped by a world-space AABB.
+    // Used to avoid the previous O(particles x bodies) coupling loop.
+    template <typename Func>
+    void forEachInAABB(const AABB& box, Func&& visit) const {
+        int minX = (int)std::floor(box.min.x / cellSize);
+        int minY = (int)std::floor(box.min.y / cellSize);
+        int minZ = (int)std::floor(box.min.z / cellSize);
+        int maxX = (int)std::floor(box.max.x / cellSize);
+        int maxY = (int)std::floor(box.max.y / cellSize);
+        int maxZ = (int)std::floor(box.max.z / cellSize);
+        for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+                for (int z = minZ; z <= maxZ; z++) {
                     auto it = cells.find(Key(x, y, z));
                     if (it == cells.end()) continue;
                     for (int idx : it->second) visit(idx);
@@ -304,27 +324,53 @@ private:
 
     // Impulse-based particle/rigid-body contact resolution. Buoyancy and
     // drag aren't modeled explicitly -- they emerge from many of these
-    // tiny impulses: a submerged body gets pushed on from underneath by
-    // every particle it displaces, and dense/sparse objects sink/float
-    // according to how much force that adds up to versus gravity.
+    // tiny impulses. A separate hash grid over particles restricts the
+    // search to cells overlapped by each body's AABB, replacing the old
+    // O(particles x bodies) loop.
     void resolveRigidBodyCoupling(std::vector<RigidBody>& bodies) {
-        float particleInvMass = (particleMass > 0.0001f) ? 1.0f / particleMass : 0.0f;
+        if (bodies.empty() || particles.empty()) return;
+        const float particleInvMass = (particleMass > 0.0001f) ? 1.0f / particleMass : 0.0f;
+
+        float maxExtent = 0.0f;
+        for (const auto& body : bodies) {
+            const float extent = (body.shapeType == ShapeType::SPHERE)
+                ? body.radius
+                : body.halfExtents.length();
+            maxExtent = std::max(maxExtent, extent);
+        }
+        ParticleHashGrid bodyGrid;
+        bodyGrid.build(particles, std::max(2.0f * maxExtent, smoothingRadius));
+
+        // Per-body generation stamps deduplicate particles that appear in
+        // several overlapped cells without allocating a set each time.
+        std::vector<int> visited(particles.size(), 0);
+        int generation = 0;
 
         for (auto& body : bodies) {
-            for (auto& p : particles) {
+            ++generation;
+            AABB box = ComputeWorldAABB(body);
+            const Vec3 margin(particleRadius, particleRadius, particleRadius);
+            box.min -= margin;
+            box.max += margin;
+
+            bodyGrid.forEachInAABB(box, [&](int index) {
+                if (visited[index] == generation) return;
+                visited[index] = generation;
+                FluidParticle& p = particles[index];
+
                 Vec3 normal, contactPoint;
                 float penetration;
                 if (!ParticleVsBody(p, particleRadius, body, normal, contactPoint, penetration))
-                    continue;
+                    return;
 
                 Vec3 r = contactPoint - body.position;
                 Vec3 bodyVelAtPoint = body.velocity + body.angularVelocity.cross(r);
                 Vec3 relVel = p.velocity - bodyVelAtPoint;
                 float vn = relVel.dot(normal);
-                if (vn >= 0.0f) continue; // already separating
+                if (vn >= 0.0f) return; // already separating
 
                 float invEffMass = particleInvMass + ComputeInverseEffectiveMass(body, r, normal);
-                if (invEffMass < 0.0001f) continue;
+                if (invEffMass < 0.0001f) return;
 
                 float j = -(1.0f + bodyRestitution) * vn / invEffMass;
                 j = std::max(j, 0.0f);
@@ -334,8 +380,6 @@ private:
                 body.velocity -= impulse * body.inverseMass;
                 body.angularVelocity -= WorldInverseInertiaTimes(body, r.cross(impulse));
 
-                // Tangential drag: bleeds off sliding velocity so moving
-                // through the fluid actually feels resistive.
                 Vec3 tangentVel = relVel - normal * vn;
                 float vt = tangentVel.length();
                 if (vt > 0.0001f) {
@@ -350,12 +394,10 @@ private:
                     }
                 }
 
-                // Push the particle out. Rigid bodies are far heavier than
-                // a single particle, so we don't bother correcting their
-                // position here -- ResolveInterBodyContacts/ResolveFloor-
-                // Contacts already own rigid-body penetration resolution.
+                // Only the particle is position-corrected; rigid-body
+                // penetration belongs to the rigid contact solvers.
                 p.position += normal * penetration;
-            }
+            });
         }
     }
 };

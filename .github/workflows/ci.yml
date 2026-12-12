@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # Physics tests are headless: no raylib, no display, no apt dependencies.
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure with ASan/UBSan
+        env:
+          CXXFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
+          LDFLAGS: -fsanitize=address,undefined
+        run: cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build-san --parallel
+      - name: Run tests under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build-san --output-on-failure
+
+  # Verify the interactive target against both raylib API generations.
+  build-app:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        raylib: ["5.5", "6.2"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install raylib build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev \
+            libxi-dev libgl1-mesa-dev libasound2-dev
+      - name: Build and install raylib ${{ matrix.raylib }}
+        run: |
+          git clone --depth 1 --branch ${{ matrix.raylib }} https://github.com/raysan5/raylib.git "$RUNNER_TEMP/raylib"
+          cmake -S "$RUNNER_TEMP/raylib" -B "$RUNNER_TEMP/raylib-build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/raylib-install"
+          cmake --build "$RUNNER_TEMP/raylib-build" --parallel
+          cmake --install "$RUNNER_TEMP/raylib-build"
+      - name: Configure sandbox
+        env:
+          PKG_CONFIG_PATH: ${{ runner.temp }}/raylib-install/lib/pkgconfig
+        run: cmake -S . -B build-app -DCMAKE_BUILD_TYPE=Release
+      - name: Build sandbox
+        run: cmake --build build-app --parallel
