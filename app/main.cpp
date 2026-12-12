@@ -133,7 +133,6 @@ int main(int argc, char** argv) {
 
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "3D Physics Sandbox + Fluid");
     SetTargetFPS(60);
-    HideCursor();
 
     Camera3D camera = { 0 };
     camera.position = (Vector3){ 10.0f, 8.0f, 10.0f };
