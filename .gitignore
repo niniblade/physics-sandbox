@@ -1,0 +1,44 @@
+# CMake build trees and generated files
+build/
+build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+CMakeUserPresets.json
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.d
+*.pdb
+*.ilk
+
+# Local binaries produced by this project
+/sandbox
+
+# Editor / OS clutter
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs, crash dumps, local environment
+*.log
+core
+core.*
+.env
+.env.*
