@@ -85,4 +85,4 @@ Tests: `ctest --test-dir build --output-on-failure` (no display or raylib needed
 - `F` has no particle cap; SPH is the main cost above ~2000 particles.
 - No surface tension, GPU instancing, or hard constraints.
 
-Full details: [README.md](README.md).
+

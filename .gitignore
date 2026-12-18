@@ -42,3 +42,4 @@ core
 core.*
 .env
 .env.*
+readmelong.md
